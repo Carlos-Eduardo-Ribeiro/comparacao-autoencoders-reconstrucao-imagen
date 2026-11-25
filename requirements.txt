@@ -1,0 +1,9 @@
+# Dependências Python do projeto (autoencoders.py, analyze.py e run.py).
+# Nota: as versões exatas usadas na execução original (Python 3.13 / Linux) não foram registradas nos logs.
+torch
+numpy
+pandas
+scikit-learn
+scikit-image
+matplotlib
+tabulate
