@@ -1,0 +1,18 @@
+\begin{table}[htbp]
+  \centering
+  \caption{SSIM por dimensão latente e acurácia do \textit{probe linear} em $d = 8$ e $d = 64$ (1 semente, 20 épocas).}
+  \label{tab:sweep}
+  \footnotesize
+  \begin{tabular}{lcccccc}
+    \toprule
+    \textbf{Modelo} & \textbf{SSIM $d=8$} & \textbf{SSIM $d=16$} & \textbf{SSIM $d=32$} & \textbf{SSIM $d=64$} & \textbf{Probe $d=8$} & \textbf{Probe $d=64$} \\
+    \midrule
+    PCA & 0,495 & 0,567 & 0,639 & 0,721 & 0,728 & 0,829 \\
+    AE  & \textbf{0,701} & 0,735 & 0,749 & 0,760 & \textbf{0,765} & 0,834 \\
+    DAE & 0,655 & 0,688 & 0,703 & 0,713 & 0,763 & 0,833 \\
+    SAE & 0,604 & 0,687 & 0,733 & 0,742 & 0,653 & 0,826 \\
+    CAE & 0,675 & \textbf{0,740} & \textbf{0,795} & \textbf{0,845} & 0,762 & \textbf{0,844} \\
+    VAE & 0,689 & 0,680 & 0,688 & 0,687 & \textbf{0,765} & 0,831 \\
+    \bottomrule
+  \end{tabular}
+\end{table}

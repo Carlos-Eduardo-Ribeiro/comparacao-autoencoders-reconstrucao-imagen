@@ -1,0 +1,18 @@
+\begin{table}[htbp]
+  \centering
+  \caption{Acurácia do \textit{probe linear} sobre o código ($d = 32$) e reconstrução a partir de entrada com ruído gaussiano $\sigma = 0{,}3$ (alvo: imagem limpa). Métricas ruidosas da PCA não foram calculadas no protocolo original.}
+  \label{tab:robust}
+  \footnotesize
+  \begin{tabular}{lccc}
+    \toprule
+    \textbf{Modelo} & \textbf{Probe linear: acurácia ($\uparrow$)} & \textbf{MSE com entrada ruidosa ($\downarrow$)} & \textbf{SSIM com entrada ruidosa ($\uparrow$)} \\
+    \midrule
+    PCA & 0,811 & --- & --- \\
+    AE  & 0,819 $\pm$ 0,003 & 0,0275 $\pm$ 0,0003 & 0,476 $\pm$ 0,002 \\
+    DAE & 0,824 $\pm$ 0,001 & \textbf{0,0125 $\pm$ 0,0001} & \textbf{0,717 $\pm$ 0,003} \\
+    SAE & 0,812 $\pm$ 0,005 & 0,0288 $\pm$ 0,0008 & 0,456 $\pm$ 0,014 \\
+    CAE & \textbf{0,831 $\pm$ 0,001} & 0,0339 $\pm$ 0,0015 & 0,426 $\pm$ 0,013 \\
+    VAE & 0,809 $\pm$ 0,007 & 0,0645 $\pm$ 0,0013 & 0,187 $\pm$ 0,005 \\
+    \bottomrule
+  \end{tabular}
+\end{table}

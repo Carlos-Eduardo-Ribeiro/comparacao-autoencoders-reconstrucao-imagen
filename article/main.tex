@@ -1,0 +1,242 @@
+\documentclass[11pt,a4paper]{article}
+
+% Codificação, idioma e tipografia
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[top=2.5cm,bottom=2.5cm,left=2.5cm,right=2.5cm]{geometry}
+
+% Matemática, tabelas e figuras
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{array}
+
+% Citações e hiperlinks
+\usepackage[round,authoryear]{natbib}
+\usepackage[hidelinks]{hyperref}
+
+% Busca figuras tanto na estrutura do repositório (../figures/) quanto na raiz do Overleaf (figures/)
+\graphicspath{{figures/}{../figures/}}
+
+\title{\textbf{Autoencoders realmente aprendem representações melhores?\\
+Uma comparação entre arquiteturas para reconstrução de imagens}}
+
+\author{
+  Carlos Eduardo Ribeiro \quad
+  Pedro Saturnino Arruda da Silva \quad
+  Raphael Silvestre Barbosa\\[6pt]
+  \small\textit{Universidade Federal Rural de Pernambuco (UFRPE) --- Disciplina de Redes Neurais}
+}
+\date{Novembro de 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Este trabalho compara sistematicamente cinco arquiteturas de autoencoders --- tradicional (AE), com remoção de ruído (DAE), esparso (SAE), convolucional (CAE) e variacional (VAE) --- na reconstrução de imagens do Fashion-MNIST com espaço latente de 32 dimensões (taxa de compressão de $24{,}5\times$), utilizando a Análise de Componentes Principais (PCA) como linha de base linear. Avaliamos MSE, MAE e SSIM, número de parâmetros, tempo de inferência em CPU e, como medidas complementares da qualidade da representação, a acurácia de um classificador linear sobre os códigos latentes (\textit{probe linear}), a robustez a ruído gaussiano e a capacidade generativa. Em três sementes, o CAE obteve a melhor reconstrução (MSE $0{,}0080$; SSIM $0{,}801$) com cerca de $4{,}3\times$ menos parâmetros que o AE, ao custo de uma inferência cerca de $5{,}1\times$ mais lenta em CPU. O DAE e o VAE reconstroem pior as imagens limpas do que o AE e, em MSE, não superam a PCA; em contrapartida, o DAE é substancialmente mais robusto a ruído na entrada e o VAE é o único modelo capaz de gerar amostras coerentes diretamente a partir da priori gaussiana, embora utilize apenas 7 das 32 dimensões latentes disponíveis. A acurácia do \textit{probe linear} varia pouco entre os modelos ($0{,}809$ a $0{,}831$) e a PCA fica a cerca de 2 pontos percentuais do melhor modelo, indicando que o ganho dos autoencoders é mais expressivo em reconstrução sob forte compressão do que em separabilidade linear das classes.
+
+\vspace{6pt}
+\noindent\textbf{Palavras-chave:} autoencoders; reconstrução de imagens; representações latentes; Fashion-MNIST; comparação de modelos.
+\end{abstract}
+
+% ============================================================================
+\section{Introdução}
+
+Autoencoders são redes neurais treinadas para reconstruir a própria entrada a partir de uma representação comprimida, denominada código ou espaço latente. Desde a proposta de utilizá-los como alternativa não linear à Análise de Componentes Principais \citep{hinton2006reducing}, surgiram diversas variantes que modificam a arquitetura, a função de perda ou o mecanismo de corrupção da entrada. É comum atribuir a essas variantes a capacidade de aprender representações ``melhores'', mas o sentido de ``melhor'' depende diretamente do critério adotado: fidelidade de reconstrução, taxa de compressão, robustez a ruído, capacidade generativa, utilidade para tarefas posteriores ou custo computacional.
+
+Este trabalho investiga a pergunta do título comparando cinco arquiteturas sob um protocolo experimental unificado: mesma base de dados, mesma dimensão latente, mesmo otimizador e mesmo orçamento de treinamento. Incluímos a PCA como linha de base linear, pois ela constitui a referência natural de redução de dimensionalidade e permite verificar em quais cenários o treinamento de uma rede neural traz ganho real. As contribuições principais são:
+\begin{itemize}
+  \item uma comparação controlada de AE, DAE, SAE, CAE e VAE no Fashion-MNIST segundo MSE, MAE, SSIM, dimensão latente (e taxa de compressão), número de parâmetros e tempo de inferência;
+  \item uma avaliação complementar da qualidade da representação (acurácia de um classificador linear sobre o código), da robustez a ruído gaussiano e da qualidade qualitativa das reconstruções;
+  \item uma análise do efeito da dimensão latente ($d \in \{8, 16, 32, 64\}$) e do \textit{trade-off} observado no VAE entre colapso posterior parcial e capacidade generativa.
+\end{itemize}
+
+% ============================================================================
+\section{Fundamentação Teórica}
+
+\paragraph{Autoencoder tradicional (AE).}
+Composto por um codificador $f$ que mapeia a entrada $\mathbf{x} \in [0, 1]^{P}$ ($P = 784$) para um código comprimido $\mathbf{z} = f(\mathbf{x}) \in \mathbb{R}^{d}$ ($d < P$) e por um decodificador $g$ que reconstrói $\hat{\mathbf{x}} = g(\mathbf{z})$ \citep{hinton2006reducing}. O treinamento minimiza o erro quadrático médio (MSE):
+\begin{equation}
+  \mathcal{L}_{\text{AE}}(\mathbf{x}, \hat{\mathbf{x}}) = \frac{1}{P} \sum_{p=1}^{P} (x_p - \hat{x}_p)^2.
+\end{equation}
+
+\paragraph{Denoising Autoencoder (DAE).}
+Recebe uma versão corrompida $\tilde{\mathbf{x}}$ da imagem original e é treinado para reconstruir a imagem limpa $\mathbf{x}$, forçando a rede a capturar regularidades estruturais dos dados em vez de aproximar a função identidade \citep{vincent2008extracting}. Com ruído gaussiano aditivo truncado em $[0, 1]$:
+\begin{equation}
+  \tilde{\mathbf{x}} = \operatorname{clip}(\mathbf{x} + \boldsymbol{\varepsilon}, 0, 1), \quad \boldsymbol{\varepsilon} \sim \mathcal{N}(\mathbf{0}, \sigma^2 \mathbf{I}), \qquad
+  \mathcal{L}_{\text{DAE}} = \mathcal{L}_{\text{MSE}}\big(\mathbf{x}, g(f(\tilde{\mathbf{x}}))\big).
+\end{equation}
+
+\paragraph{Sparse Autoencoder (SAE).}
+Impõe penalização de esparsidade sobre as ativações latentes para incentivar características mais seletivas \citep{ng2011sparse}. Enquanto \citet{ng2011sparse} formula a restrição via divergência KL sobre a ativação média de unidades ocultas (frequentemente em representações amplas ou \textit{overcomplete}), adotamos neste protocolo comparativo ativação ReLU no gargalo de dimensão $d$ com penalidade $L_1$ direta sobre o código:
+\begin{equation}
+  \mathcal{L}_{\text{SAE}}(\mathbf{x}, \hat{\mathbf{x}}, \mathbf{z}) = \mathcal{L}_{\text{MSE}}(\mathbf{x}, \hat{\mathbf{x}}) + \lambda \cdot \frac{1}{d} \sum_{j=1}^{d} |z_j|, \quad \mathbf{z} = \operatorname{ReLU}(f(\mathbf{x})).
+\end{equation}
+
+\paragraph{Convolutional Autoencoder (CAE).}
+Substitui camadas totalmente conectadas por camadas convolucionais no codificador e convoluções transpostas no decodificador, preservando a estrutura espacial 2D das imagens e compartilhando pesos entre posições \citep{masci2011stacked}. Diferentemente de arquiteturas puramente convolucionais com \textit{pooling/unpooling}, incluímos um gargalo linear denso de dimensão $d$ para equalizar exatamente a taxa de compressão com os demais modelos.
+
+\paragraph{Variational Autoencoder (VAE).}
+Abordagem generativa probabilística em que o codificador parametriza uma posterior aproximada gaussiana diagonal $q_\phi(\mathbf{z}\mid\mathbf{x}) = \mathcal{N}(\boldsymbol{\mu}(\mathbf{x}), \operatorname{diag}(\boldsymbol{\sigma}^2(\mathbf{x})))$ \citep{kingma2014auto}. O treinamento utiliza o truque de reparametrização $\mathbf{z} = \boldsymbol{\mu} + \boldsymbol{\sigma} \odot \boldsymbol{\varepsilon}$, com $\boldsymbol{\varepsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$, minimizando o negativo da cota inferior variacional (ELBO), aqui normalizada por pixel com entropia cruzada binária (BCE) e divergência de Kullback--Leibler em relação à priori $p(\mathbf{z}) = \mathcal{N}(\mathbf{0}, \mathbf{I})$:
+\begin{equation}
+  \mathcal{L}_{\text{VAE}} = \frac{1}{P}\Big[\operatorname{BCE}(\mathbf{x}, \hat{\mathbf{x}}) + \beta \, D_{\text{KL}}\big(q_\phi(\mathbf{z}\mid\mathbf{x}) \,\|\, p(\mathbf{z})\big)\Big], \quad
+  D_{\text{KL}} = -\frac{1}{2}\sum_{j=1}^{d}\big(1 + \log\sigma_j^2 - \mu_j^2 - \sigma_j^2\big).
+\end{equation}
+Um fenômeno clássico em VAEs é o \textit{colapso posterior}, no qual parte das dimensões latentes converge para a priori ($D_{\text{KL}} \approx 0$) e deixa de transportar informação sobre a entrada \citep{bowman2016generating}.
+
+% ============================================================================
+\section{Metodologia}
+
+\subsection{Base de dados}
+Utilizamos o conjunto \textbf{Fashion-MNIST} \citep{xiao2017fashion}, composto por 70.000 imagens em escala de cinza de $28 \times 28$ pixels (784 atributos) distribuídas em 10 classes de vestuário (\textit{T-shirt}, \textit{Trouser}, \textit{Pullover}, \textit{Dress}, \textit{Coat}, \textit{Sandal}, \textit{Shirt}, \textit{Sneaker}, \textit{Bag} e \textit{Ankle boot}). As 60.000 imagens de treino foram divididas em 54.000 para treino e 6.000 para validação por meio de permutação fixa (semente 123 em NumPy, independente da semente de inicialização das redes); as 10.000 imagens de teste foram reservadas exclusivamente para a avaliação final. Os valores de intensidade foram normalizados para $[0, 1]$.
+
+\subsection{Arquiteturas e taxas de compressão}
+No experimento principal, todas as arquiteturas utilizam dimensão latente $d = 32$, correspondendo a uma taxa de compressão de $784/32 = 24{,}5\times$. Na varredura $d \in \{8, 16, 32, 64\}$, as taxas correspondentes são $98\times$, $49\times$, $24{,}5\times$ e $12{,}25\times$.
+
+AE, DAE e SAE compartilham exatamente a mesma arquitetura MLP simétrica ($784\text{--}256\text{--}128\text{--}d\text{--}128\text{--}256\text{--}784$, ativações ReLU ocultas e saída sigmoide, totalizando $476.720$ parâmetros para $d = 32$), variando apenas o critério de treinamento: o DAE aplica ruído gaussiano $\sigma = 0{,}3$ truncado em $[0, 1]$ na entrada; o SAE aplica ReLU ao código e soma $\lambda \cdot \text{média}(|\mathbf{z}|)$ com $\lambda = 10^{-3}$.
+
+O CAE utiliza duas camadas convolucionais $3 \times 3$ com passo 2 e preenchimento 1 ($1 \to 16$ canais em $14 \times 14$ e $16 \to 32$ canais em $7 \times 7$), projeção linear para o gargalo ($1.568 \to d$) e decodificador simétrico ($d \to 1.568$ seguido de duas convoluções transpostas e saída sigmoide). Para $d = 32$, o CAE soma $111.521$ parâmetros, dos quais apenas $9.569$ ($8{,}6\%$) pertencem às camadas convolucionais e $101.952$ ($91{,}4\%$) concentram-se nas duas camadas lineares do gargalo. O VAE utiliza o mesmo codificador denso até 128 unidades, com duas cabeças lineares para $\boldsymbol{\mu}$ e $\log\boldsymbol{\sigma}^2$ ($480.848$ parâmetros em $d = 32$), decodificador denso simétrico e $\beta = 1$; na avaliação determinística adota-se $\mathbf{z} = \boldsymbol{\mu}$. A linha de base PCA ajusta $d$ componentes nas 54.000 imagens de treino ($25.872$ parâmetros em $d = 32$, contando componentes e média).
+
+\subsection{Treinamento e ambiente experimental}
+Todas as redes foram treinadas com o otimizador Adam \citep{kingma2015adam}, taxa de aprendizado fixa de $10^{-3}$ (sem agendador de taxa e sem \textit{KL annealing} no VAE), lotes de 128 imagens e 30 épocas no experimento principal (20 épocas na varredura de $d$). Em cada execução, manteve-se o \textit{checkpoint} da época de menor perda de validação (no DAE, um novo ruído é amostrado em cada avaliação de validação). O experimento principal foi repetido com três sementes ($0, 1, 2$), reportando-se média e desvio padrão; a varredura de $d$ usou uma única semente ($0$). Os hiperparâmetros ($\sigma$, $\lambda$, $\beta$ e larguras) foram fixados previamente sem ajuste individual por modelo.
+
+Os modelos foram implementados em PyTorch \citep{paszke2019pytorch} com \texttt{torch.set\_num\_threads(2)} e executados em ambiente Windows 11 (arquitetura Intel64/x86-64, exclusivamente em CPU) com Python 3.13.3, PyTorch 2.15.0+cpu, NumPy 2.5.5, Pandas 3.1.1, scikit-learn 1.9.1, scikit-image 0.26.0 e Matplotlib 3.11.2. Como o treinamento ocorreu em estação de trabalho compartilhada com o sistema operacional, os tempos absolutos de treino e inferência refletem execução em CPU sob 2 threads e estão sujeitos a eventuais oscilações de escalonamento.
+
+\subsection{Métricas de avaliação}
+A fidelidade de reconstrução no teste é avaliada por MSE, MAE $= \frac{1}{P}\sum_{p=1}^{P}|x_p - \hat{x}_p|$ e SSIM \citep{wang2004image}, definido localmente por:
+\begin{equation}
+  \operatorname{SSIM}(\mathbf{x}, \hat{\mathbf{x}}) = \frac{(2\mu_x\mu_{\hat{x}} + c_1)(2\sigma_{x\hat{x}} + c_2)}{(\mu_x^2 + \mu_{\hat{x}}^2 + c_1)(\sigma_x^2 + \sigma_{\hat{x}}^2 + c_2)},
+\end{equation}
+calculado via \texttt{scikit-image} (\texttt{data\_range = 1.0}, média sobre as 10.000 imagens de teste). A capacidade de compressão é quantificada por $d$ e pela taxa $784/d$. O custo computacional abrange o número de parâmetros treináveis, o tempo total de treino e o tempo mediano de inferência em 30 repetições (após 5 aquecimentos) do passe completo codificador--decodificador sobre um lote de 256 imagens em CPU (2 threads).
+
+Como métricas complementares da representação, avaliamos: (i) \textit{probe linear} via regressão logística (\texttt{max\_iter = 300}, padronização \textit{z-score} com média e desvio padrão $+ 10^{-8}$) ajustada sobre os códigos de 20.000 imagens de treino e testada nas 10.000 de teste; (ii) robustez à corrupção gaussiana $\sigma = 0{,}3$ na entrada (alvo = imagem limpa); e (iii) geração de imagens a partir de $\mathbf{z} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$ para VAE versus AE. No script original, tempo de inferência e métricas quantitativas sob ruído não foram registrados para a PCA (indicados por ``---'' nas Tabelas~\ref{tab:main} e~\ref{tab:robust}).
+
+% ============================================================================
+\section{Resultados}
+
+\subsection{Reconstrução e custo computacional}
+A Tabela~\ref{tab:main} e a Figura~\ref{fig:recon_metrics} resumem o desempenho de reconstrução em imagens limpas para $d = 32$ (compressão de $24{,}5\times$). O CAE obteve o melhor resultado nas três métricas (MSE $0{,}0080$; MAE $0{,}0434$; SSIM $0{,}801$), seguido pelo AE ($0{,}0093$; $0{,}0498$; $0{,}770$) e pelo SAE ($0{,}0106$; $0{,}0534$; $0{,}747$). Frente à PCA, o AE reduz o MSE em cerca de $36\%$ ($0{,}0093$ contra $0{,}0145$) e eleva o SSIM de $0{,}639$ para $0{,}770$. DAE e VAE ficam atrás do AE e, em MSE, equiparam-se à PCA ($0{,}0151$ e $0{,}0149$ contra $0{,}0145$), embora a superem em MAE e SSIM. Os desvios padrão entre sementes são reduzidos (no máximo $0{,}0005$ em MSE e $0{,}009$ em SSIM), confirmando a consistência da ordenação $\text{CAE} > \text{AE} > \text{SAE}$.
+
+\input{tables/table_main}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig_recon_metrics.png}
+  \caption{MSE, MAE e SSIM no conjunto de teste ($d = 32$; barras de erro: desvio padrão entre 3 sementes).}
+  \label{fig:recon_metrics}
+\end{figure}
+
+Em custo computacional (Figura~\ref{fig:cost_quality}), o CAE exige $4{,}3\times$ menos parâmetros que o AE ($111.521$ contra $476.720$) --- mesmo com $91{,}4\%$ dos pesos concentrados no gargalo denso --- devido ao compartilhamento de filtros convolucionais ($9.569$ parâmetros). Em contrapartida, apresenta a maior latência em CPU: $11{,}17\text{ ms}$ por lote de 256 imagens ($\approx 5{,}1\times$ mais lento que os $2{,}21\text{ ms}$ do AE) e $188\text{ s}$ de treino contra $103\text{--}114\text{ s}$ de AE, SAE e VAE (no DAE, a média de $175\text{ s}$ foi elevada por uma oscilação de carga do sistema na semente 0, com $319\text{ s}$, frente a $98\text{--}107\text{ s}$ nas sementes 1 e 2). Essa penalidade refere-se exclusivamente à execução em CPU (2 threads) com imagens $28 \times 28$ e não foi avaliada em GPU. AE, DAE e SAE possuem exatamente o mesmo número de parâmetros e latências médias equivalentes ($2{,}04\text{--}2{,}27\text{ ms}$), enquanto o VAE acrescenta $4.128$ parâmetros pelas duas cabeças latentes ($\boldsymbol{\mu}$ e $\log\boldsymbol{\sigma}^2$).
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.9\linewidth]{fig_cost_quality.png}
+  \caption{Qualidade estrutural (SSIM no teste) versus custo computacional: número de parâmetros e tempo de inferência em CPU (2 threads).}
+  \label{fig:cost_quality}
+\end{figure}
+
+\subsection{Qualidade da representação, robustez a ruído e análise qualitativa visual}
+A Tabela~\ref{tab:robust} mostra que a acurácia do \textit{probe linear} varia pouco entre os modelos: de $0{,}809$ (VAE) a $0{,}831$ (CAE). A PCA, sem treinamento iterativo, alcança $0{,}811$ --- a apenas 2 pontos percentuais do melhor autoencoder; AE e DAE atingem $0{,}819$ e $0{,}824$, enquanto SAE ($0{,}812$) e VAE ($0{,}809$) ficam dentro da margem de variação entre sementes da PCA (até $\pm 0{,}007$). Logo, para separabilidade linear de classes em $d = 32$, os códigos aprendidos pelos autoencoders oferecem ganho apenas marginal sobre a PCA.
+
+\input{tables/table_robust}
+
+Sob ruído gaussiano $\sigma = 0{,}3$ na entrada, o cenário se inverte: o DAE mantém MSE de $0{,}0125$ e SSIM de $0{,}717$, enquanto o AE degrada para MSE $0{,}0275$ e SSIM $0{,}476$, o SAE para $0{,}456$, o CAE para $0{,}426$ e o VAE colapsa para MSE $0{,}0645$ e SSIM $0{,}187$. Nota-se que o DAE reconstrói melhor entradas ruidosas do que entradas limpas (MSE $0{,}0125$ contra $0{,}0151$). A explicação decorre diretamente da formulação da corrupção: no Fashion-MNIST, grande parte da imagem é fundo preto ($x = 0$); ao somar ruído gaussiano $\mathcal{N}(0, 0{,}3^2)$ e truncar em $[0, 1]$, introduz-se um viés médio positivo nos pixels de fundo dado por:
+\begin{equation}
+  \mathbb{E}[\max(0, \varepsilon)] = \frac{\sigma}{\sqrt{2\pi}} \approx +0{,}12.
+\end{equation}
+Treinado exclusivamente sobre entradas com esse deslocamento de intensidade, o DAE trata imagens limpas como fora da distribuição aprendida.
+
+A Figura~\ref{fig:recon_grid} compara qualitativamente oito imagens de teste (índices $0\text{--}7$, cobrindo 5 das 10 classes: 1 bota, 1 pulôver, 3 calças, 2 camisas e 1 casaco). Em entradas limpas (Figura~\ref{fig:recon_grid}a), o CAE entrega contornos mais definidos (solado e salto da bota na coluna 1; gola do casaco na coluna 7) e preserva o vestígio mais nítido da estampa ``Lee'' no pulôver da coluna 2, enquanto AE e SAE mantêm silhuetas fiéis com leve suavização. Todos os modelos suavizam o padrão xadrez fino da camisa na coluna 8 em uma superfície cinza uniforme. A PCA exibe halos cinzentos (``fantasmas'') no fundo preto em quase todas as peças, e o VAE apresenta o maior borramento entre as redes neurais, quase apagando a estampa da coluna 2.
+
+Sob ruído (Figura~\ref{fig:recon_grid}b), apenas o DAE recupera contornos limpos e contínuos em todas as oito amostras, eliminando praticamente todo o ruído de fundo. AE, SAE e CAE sofrem perda estrutural e artefatos nebulosos, sobretudo nas calças (colunas 3, 4 e 6), cujas pernas se fundem ou borram. O VAE colapsa severamente sob ruído, transformando a bota (coluna 1) em uma mancha amorfa e as calças (colunas 3, 4 e 6) em silhuetas genéricas semelhantes a partes superiores de vestuário, em coerência com o SSIM de $0{,}187$.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}[b]{0.86\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{fig_recon_grid_clean.png}
+    \caption{Entrada limpa}
+    \label{fig:recon_clean}
+  \end{subfigure}
+  \vspace{8pt}
+  \begin{subfigure}[b]{0.86\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{fig_recon_grid_noisy.png}
+    \caption{Entrada com ruído gaussiano $\sigma = 0{,}3$}
+    \label{fig:recon_noisy}
+  \end{subfigure}
+  \caption{Reconstruções qualitativas de 8 imagens de teste (índices $0\text{--}7$, $d = 32$, semente 0). Primeira linha: entrada; demais linhas: PCA, AE, DAE, SAE, CAE e VAE.}
+  \label{fig:recon_grid}
+\end{figure}
+
+\subsection{Efeito da dimensão latente e convergência}
+A Figura~\ref{fig:latent_sweep} e a Tabela~\ref{tab:sweep} apresentam a varredura de $d \in \{8, 16, 32, 64\}$ (compressões de $98\times$, $49\times$, $24{,}5\times$ e $12{,}25\times$; 1 semente, 20 épocas). A vantagem dos autoencoders sobre a PCA é mais acentuada nas maiores compressões: em $d = 8$ ($98\times$), o AE atinge SSIM $0{,}701$ e o CAE $0{,}675$, contra $0{,}495$ da PCA. Nesse mesmo gargalo estreito, o SAE degrada fortemente (SSIM $0{,}604$; apenas $37\%$ de ativações ativas), ilustrando o conflito entre impor esparsidade $L_1$ e comprimir severamente a entrada. Em $d = 64$ ($12{,}25\times$), a margem do AE diminui (SSIM $0{,}760$ contra $0{,}721$ da PCA) e, em MSE, a PCA ($0{,}0098$) empata com o AE ($0{,}0099$). O CAE é o único modelo que continua evoluindo de modo expressivo até $d = 64$ (SSIM $0{,}845$; MSE $0{,}0061$), ao custo de quase dobrar seu número de parâmetros (de $111.521$ para $211.905$) devido ao gargalo denso.
+
+A acurácia do \textit{probe linear} cresce com $d$ em todos os modelos, mantendo diferenças estreitas ($0{,}826$ a $0{,}844$ em $d = 64$). Contudo, a inspeção das curvas de validação (Figura~\ref{fig:training_curves}; históricos em \texttt{results/main\_history.json} e \texttt{results/sweep\_history.json}) revela que AE, DAE, SAE e CAE atingiram a menor perda de validação exatamente na última ou penúltima época ($29\text{--}30/30$ no experimento principal e $20/20$ em todos os modelos na varredura), indicando convergência ainda incompleta. Isso explica a diferença entre os resultados em $d = 32$ nos dois experimentos (ex.: MSE do AE de $0{,}0105$ em 20 épocas contra $0{,}0093$ em 30 épocas) e indica que o empate em MSE entre AE e PCA em $d = 64$ pode decorrer parcialmente do orçamento reduzido de 20 épocas.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig_latent_sweep.png}
+  \caption{MSE, SSIM e acurácia do \textit{probe linear} em função da dimensão latente $d$ (1 semente, 20 épocas).}
+  \label{fig:latent_sweep}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\linewidth]{fig_training_curves.png}
+  \caption{Curvas de perda de validação no experimento principal ($d = 32$, semente 0), com escalas separadas para os modelos baseados em MSE e para o VAE (ELBO normalizada por pixel).}
+  \label{fig:training_curves}
+\end{figure}
+
+\input{tables/table_sweep}
+
+\subsection{Colapso posterior e capacidade generativa no VAE}
+O VAE foi o único modelo cuja qualidade de reconstrução não melhorou com o aumento de $d$ (SSIM de $0{,}689$, $0{,}680$, $0{,}688$ e $0{,}687$ para $d = 8, 16, 32$ e $64$). Em diagnóstico de divergência KL média por dimensão no conjunto de teste para o VAE com $d = 32$ (semente 0, registrado em \texttt{results/vae\_kl\_diag.json}), verificou-se que apenas 7 das 32 dimensões apresentaram KL acima de $0{,}05\text{ nats}$ (entre $0{,}96$ e $2{,}65\text{ nats}$ cada, totalizando $12{,}64\text{ nats}$), enquanto as 25 restantes ficaram abaixo de $0{,}001\text{ nats}$ --- colapsadas para a priori $\mathcal{N}(0, 1)$ sem transportar informação. Sob $\beta = 1$ e sem \textit{KL annealing}, o modelo opera efetivamente em cerca de 7 dimensões, o que é consistente com a reconstrução mais borrada e com a baixa robustez a ruído.
+
+Em contrapartida, a Figura~\ref{fig:generation} evidencia a principal vantagem estrutural do VAE: ao amostrar vetores diretamente de $\mathbf{z} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$, o decodificador do VAE gera peças de vestuário coerentes e reconhecíveis (casaco/blusa, pulôveres, bota, tênis, bolsa e calça). Já a amostragem do decodificador do AE, mesmo ajustada à média e ao desvio padrão empíricos de seus códigos reais, produz artefatos fragmentados e sem estrutura semântica. Confirma-se assim o \textit{trade-off} central do VAE: sacrificar nitidez na reconstrução em favor de um espaço latente contínuo e generativo.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.88\linewidth]{fig_generation.png}
+  \caption{Amostras geradas a partir de vetores aleatórios ($d = 32$, semente 0): VAE amostrado de $\mathbf{z} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$ versus decodificador do AE amostrado da gaussiana ajustada aos seus códigos empíricos.}
+  \label{fig:generation}
+\end{figure}
+
+% ============================================================================
+\section{Discussão e Limitações}
+
+Autoencoders realmente aprendem representações ``melhores''? Nossos resultados demonstram que não há superioridade absoluta --- a resposta depende do critério de uso. Em fidelidade de reconstrução sob forte compressão, sim: AE, SAE e sobretudo CAE superam amplamente a PCA em $d = 32$ ($24{,}5\times$) e ainda mais em $d = 8$ ($98\times$). Entretanto, o ganho não é universal: DAE e VAE não superam a PCA em MSE limpo, o AE empata com a PCA em MSE em $d = 64$ (20 épocas) e, em separabilidade linear das classes, o melhor autoencoder supera a PCA em apenas cerca de 2 pontos percentuais. Em robustez a ruído, apenas o DAE se destaca, ao custo de pior fidelidade em entradas limpas. Em síntese generativa, apenas o VAE produz amostras coerentes. Em eficiência estrutural, o CAE combina a melhor reconstrução com o menor número de parâmetros entre as redes ($91{,}4\%$ deles no gargalo denso), mas apresenta a maior latência em CPU.
+
+As principais limitações metodológicas e lacunas do estudo são:
+\begin{itemize}
+  \item \textbf{Convergência incompleta e hiperparâmetros fixos:} AE, DAE, SAE e CAE ainda reduziam a perda de validação nas épocas finais ($29\text{--}30/30$ e $20/20$) sem agendador de taxa; ademais, $\lambda = 10^{-3}$ no SAE produziu esparsidade modesta e instável ($65\% \pm 13\%$ de unidades ativas, variando de $52\%$ a $78\%$ entre sementes) e $\beta = 1$ sem \textit{KL annealing} induziu colapso posterior parcial no VAE.
+  \item \textbf{Sensibilidade do \textit{probe linear} no VAE:} no log do experimento principal (\texttt{results/main.log}), \texttt{LogisticRegression(max\_iter=300)} emitiu aviso de não convergência (\texttt{ConvergenceWarning}) para o VAE ($d = 32$, semente 2). Como a padronização \textit{z-score} divide cada coordenada por $(\text{desvio padrão} + 10^{-8})$, as dimensões colapsadas próximas de zero têm seu ruído numérico amplificado para variância unitária, contribuindo para a maior variância do \textit{probe} do VAE ($\pm 0{,}007$).
+  \item \textbf{Assimetrias de perda e lacunas de medição:} o VAE foi otimizado com BCE + KL enquanto os demais usaram MSE (embora avaliados com as mesmas métricas); os tempos de treino e inferência foram medidos apenas em CPU (2 threads) em ambiente compartilhado --- sujeito a oscilações pontuais como a observada na semente 0 do DAE --- sem avaliação em GPU; e tempo de inferência e métricas ruidosas da PCA não foram coletados.
+  \item \textbf{Escopo amostral e de dados:} avaliamos uma única base de imagens pequenas em tons de cinza, com 3 sementes no experimento principal (1 na varredura, sem testes estatísticos formais), e a grade qualitativa (Figura~\ref{fig:recon_grid}) exibe os índices $0\text{--}7$ (5 de 10 classes), em vez de uma amostra estratificada das 10 classes.
+\end{itemize}
+
+% ============================================================================
+\section{Conclusão}
+
+Comparamos cinco arquiteturas de autoencoders e a PCA na reconstrução de imagens do Fashion-MNIST sob protocolo controlado. O CAE alcançou a melhor reconstrução em todas as métricas (MSE $0{,}0080$; SSIM $0{,}801$) e a maior acurácia no \textit{probe linear} ($0{,}831$) com $4{,}3\times$ menos parâmetros que o AE, ao custo de maior tempo de inferência em CPU ($11{,}17\text{ ms/lote}$). O AE obteve o segundo melhor desempenho em imagens limpas; o SAE apresentou desempenho inferior ao AE sob penalidade $L_1$ moderada; o DAE trocou nitidez em imagens limpas por forte robustez a ruído (SSIM $0{,}717$ sob $\sigma = 0{,}3$); e o VAE, apesar do colapso posterior parcial (7/32 dimensões ativas) e do maior borramento, foi o único modelo capaz de gerar imagens coerentes diretamente da priori. Em separabilidade linear de classes, a PCA manteve-se próxima dos melhores autoencoders. Como trabalhos futuros, recomenda-se treinar até convergência plena com agendador de taxa, aplicar \textit{KL annealing} (ajustando $\beta$ e $\lambda$), testar versões convolucionais de DAE/SAE/VAE, completar as medições da PCA, avaliar latência em GPU e estender a comparação para bases coloridas mais complexas.
+
+% ============================================================================
+\section*{Reprodutibilidade}
+
+O código original (\texttt{autoencoders.py} e \texttt{analyze.py}), suas conversões fiéis em Jupyter Notebook (\texttt{notebooks/autoencoders.ipynb} e \texttt{notebooks/analyze.ipynb}, sem alteração de código), o orquestrador único (\texttt{run.py}), os resultados brutos (\texttt{results/}), as figuras (\texttt{figures/}) e os fontes \LaTeX{} (\texttt{article/}) acompanham o repositório. A partir da raiz do projeto:
+\begin{enumerate}
+  \item \textbf{Execução completa (download, treinos, figuras, tabelas \LaTeX{} e diagnóstico de KL):} \texttt{python run.py}.
+  \item \textbf{Apenas pós-processamento (sem retreinar):} \texttt{python run.py --only post}.
+  \item \textbf{Compilação no Overleaf:} enviar \texttt{article/main.tex}, \texttt{article/references.bib}, \texttt{article/tables/} e \texttt{figures/} para um projeto no Overleaf (compilador padrão \texttt{pdfLaTeX}).
+\end{enumerate}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

@@ -1,0 +1,18 @@
+\begin{table}[htbp]
+  \centering
+  \caption{Reconstrução no conjunto de teste ($d = 32$) e custo computacional. Média $\pm$ desvio padrão em 3 sementes; a PCA é determinística (tempos não medidos indicados por ``---'').}
+  \label{tab:main}
+  \footnotesize
+  \begin{tabular}{lcccccc}
+    \toprule
+    \textbf{Modelo} & \textbf{MSE ($\downarrow$)} & \textbf{MAE ($\downarrow$)} & \textbf{SSIM ($\uparrow$)} & \textbf{Parâmetros} & \textbf{Infer. (ms/256 img)} & \textbf{Treino (s)} \\
+    \midrule
+    PCA & 0,0145 & 0,0709 & 0,639 & 25.872 & --- & --- \\
+    AE  & 0,0093 $\pm$ 0,0002 & 0,0498 $\pm$ 0,0005 & 0,770 $\pm$ 0,003 & 476.720 & 2,21 $\pm$ 0,22 & 114 \\
+    DAE & 0,0151 $\pm$ 0,0005 & 0,0639 $\pm$ 0,0013 & 0,723 $\pm$ 0,003 & 476.720 & 2,27 $\pm$ 1,00 & 175 \\
+    SAE & 0,0106 $\pm$ 0,0005 & 0,0534 $\pm$ 0,0012 & 0,747 $\pm$ 0,009 & 476.720 & 2,04 $\pm$ 0,15 & 103 \\
+    CAE & \textbf{0,0080 $\pm$ 0,0000} & \textbf{0,0434 $\pm$ 0,0002} & \textbf{0,801 $\pm$ 0,000} & 111.521 & 11,17 $\pm$ 2,57 & 188 \\
+    VAE & 0,0149 $\pm$ 0,0005 & 0,0636 $\pm$ 0,0011 & 0,691 $\pm$ 0,005 & 480.848 & 2,09 $\pm$ 0,55 & 105 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
